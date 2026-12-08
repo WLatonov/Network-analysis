@@ -100,11 +100,9 @@ def main() -> None:
     }
 
     files: list[Path] = []
-    roots: dict[Path, Path] = {}
     for root in args.corpus:
         for page in root.rglob("*_ocr_clean.txt"):
             files.append(page)
-            roots[page] = root
     files.sort()
 
     hashes: set[str] = set()
@@ -114,13 +112,10 @@ def main() -> None:
     word_count = 0
     fragment_count = 0
     actor_presence: Counter = Counter()
-    actor_newspapers: dict[str, Counter] = defaultdict(Counter)
     actor_periods: dict[str, Counter] = defaultdict(Counter)
-    fragment_period: Counter = Counter()
     edge_counts: Counter = Counter()
     edge_period: dict[str, Counter] = defaultdict(Counter)
     event_actor: dict[str, Counter] = defaultdict(Counter)
-    fragment_rows: list[dict] = []
 
     for index, page in enumerate(files, 1):
         metadata_path = page.with_name(page.name.replace("_ocr_clean.txt", "_metadata.json"))
@@ -156,9 +151,7 @@ def main() -> None:
         unique_pages += 1
         words = normalized.split()
         word_count += len(words)
-        page_id = f"{roots[page].name}/{page.relative_to(roots[page]).as_posix()}"
-
-        for offset, fragment in word_windows(
+        for _, fragment in word_windows(
             words, args.window, args.step, args.minimum_window
         ):
             present = {
@@ -176,37 +169,19 @@ def main() -> None:
                 if any(pattern.search(fragment) for pattern in patterns)
             }
             fragment_count += 1
-            fragment_period[period] += 1
             for actor in present:
                 actor_presence[actor] += 1
-                actor_newspapers[actor][title] += 1
                 actor_periods[actor][period] += 1
                 for event in events:
                     event_actor[event][actor] += 1
             for source, target in combinations(sorted(present), 2):
                 edge_counts[source, target] += 1
                 edge_period[period][source, target] += 1
-            fragment_rows.append(
-                {
-                    "page_id": page_id,
-                    "date": date,
-                    "period": period,
-                    "newspaper": title,
-                    "offset_word": offset,
-                    "actors": " | ".join(sorted(present)),
-                    "events": " | ".join(sorted(events)),
-                }
-            )
         if index % 1000 == 0:
             print(f"processed {index}/{len(files)}", flush=True)
 
     graph = make_graph(edge_counts, actor_presence)
-    node_metrics, overall = calculate_metrics(graph)
-    try:
-        communities = list(nx.community.louvain_communities(graph, weight="weight", seed=42))
-    except Exception:
-        communities = list(nx.community.greedy_modularity_communities(graph, weight="weight"))
-    community = {node: number + 1 for number, group in enumerate(communities) for node in group}
+    node_metrics = calculate_metrics(graph)
 
     node_rows = []
     for node, metrics in node_metrics.items():
@@ -215,53 +190,48 @@ def main() -> None:
             "label": graph.nodes[node]["label"],
             "type": graph.nodes[node]["type"],
             "contexts": actor_presence[node],
-            "newspapers": len(actor_newspapers[node]),
-            "community": community.get(node, 0),
         }
         row.update(
             {key: round(value, 6) if isinstance(value, float) else value for key, value in metrics.items()}
         )
         node_rows.append(row)
     node_rows.sort(key=lambda row: row["strength"], reverse=True)
-    write_csv(
-        output / "01_nodes.csv",
-        node_rows,
-        ["id", "label", "type", "contexts", "newspapers", "community", "degree", "strength", "betweenness", "eigenvector", "clustering"],
-    )
-
-    edge_rows = [
-        {
-            "source": source,
-            "target": target,
-            "source_label": ENTITIES[source][0],
-            "target_label": ENTITIES[target][0],
-            "weight": weight,
-            "periods": sum(1 for label in edge_period if edge_period[label][source, target]),
-        }
-        for (source, target), weight in edge_counts.items()
+    for rank, row in enumerate(node_rows, 1):
+        row["strength_rank"] = rank
+    rows_by_id = {row["id"]: row for row in node_rows}
+    table_3_rows = [
+        rows_by_id.get(
+            actor,
+            {
+                "id": actor,
+                "label": ENTITIES[actor][0],
+                "contexts": 0,
+                "strength": 0,
+                "strength_rank": None,
+                "betweenness": 0.0,
+                "eigenvector": 0.0,
+            },
+        )
+        for actor in ("alexander_i", "holy_alliance", "metternich")
     ]
-    edge_rows.sort(key=lambda row: row["weight"], reverse=True)
     write_csv(
-        output / "02_edges.csv",
-        edge_rows,
-        ["source", "target", "source_label", "target_label", "weight", "periods"],
+        output / "table_3_actor_metrics.csv",
+        table_3_rows,
+        [
+            "id",
+            "label",
+            "contexts",
+            "strength",
+            "strength_rank",
+            "betweenness",
+            "eigenvector",
+        ],
     )
-    write_csv(
-        output / "03_windows.csv",
-        fragment_rows,
-        ["page_id", "date", "period", "newspaper", "offset_word", "actors", "events"],
-    )
-    nx.write_graphml(graph, output / "04_network.graphml")
-
-    period_summary: list[dict] = []
     period_nodes: list[dict] = []
-    period_edges: list[dict] = []
     for _, _, label in PERIODS:
         contexts = Counter({node: actor_periods[node][label] for node in ENTITIES})
         period_graph = make_graph(edge_period[label], contexts)
-        metrics, summary = calculate_metrics(period_graph)
-        summary.update(period=label, contexts=fragment_period[label])
-        period_summary.append(summary)
+        metrics = calculate_metrics(period_graph)
         for node, values in metrics.items():
             period_nodes.append(
                 {
@@ -272,33 +242,12 @@ def main() -> None:
                     **values,
                 }
             )
-        for (source, target), weight in edge_period[label].items():
-            period_edges.append(
-                {
-                    "period": label,
-                    "source": source,
-                    "target": target,
-                    "source_label": ENTITIES[source][0],
-                    "target_label": ENTITIES[target][0],
-                    "weight": weight,
-                }
-            )
         nx.write_graphml(period_graph, output / f"network_{label}.graphml")
 
     write_csv(
-        output / "08_period_network_metrics.csv",
-        period_summary,
-        ["period", "nodes", "edges", "density", "components", "largest_component", "transitivity", "average_clustering", "contexts"],
-    )
-    write_csv(
-        output / "09_period_node_metrics.csv",
+        output / "period_node_metrics.csv",
         period_nodes,
-        ["period", "id", "label", "contexts", "degree", "strength", "betweenness", "eigenvector", "clustering"],
-    )
-    write_csv(
-        output / "10_period_edges.csv",
-        period_edges,
-        ["period", "source", "target", "source_label", "target_label", "weight"],
+        ["period", "id", "label", "contexts", "strength", "betweenness", "eigenvector"],
     )
 
     event_rows = []
@@ -315,7 +264,7 @@ def main() -> None:
             )
     event_rows.sort(key=lambda row: row["contexts"], reverse=True)
     write_csv(
-        output / "12_event_actor_matrix.csv",
+        output / "event_actor_matrix.csv",
         event_rows,
         ["event", "event_label", "actor", "actor_label", "contexts"],
     )
@@ -337,7 +286,7 @@ def main() -> None:
             }
         )
     write_csv(
-        output / "16_alexander_alliance.csv",
+        output / "alexander_alliance_shares.csv",
         pair_rows,
         ["period", "joint_contexts", "alexander_contexts", "alliance_contexts", "pct_alexander_with_alliance", "pct_alliance_with_alexander"],
     )
@@ -373,8 +322,6 @@ def main() -> None:
         "year_from": args.year_from,
         "year_to": args.year_to,
         "actors_in_network": graph.number_of_nodes(),
-        "edges": graph.number_of_edges(),
-        "network": overall,
     }
     (output / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"

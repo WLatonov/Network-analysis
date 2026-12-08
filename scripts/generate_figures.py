@@ -37,8 +37,8 @@ def arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def load_graph(directory: Path, period: str | None = None) -> nx.Graph:
-    path = directory / (f"network_{period}.graphml" if period else "04_network.graphml")
+def load_graph(directory: Path, period: str) -> nx.Graph:
+    path = directory / f"network_{period}.graphml"
     graph = nx.read_graphml(path)
     for _, _, data in graph.edges(data=True):
         data["weight"] = float(data["weight"])
@@ -96,6 +96,8 @@ def add_labels(fig, axis, graph, positions, font_size):
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
     nodes = list(graph.nodes())
+    if not nodes:
+        return
     texts = [
         axis.text(
             positions[node][0],
@@ -145,40 +147,6 @@ def legend_items() -> list[Line2D]:
 
 
 def draw_figure_1(source: Path, target: Path, threshold: float) -> None:
-    graph = load_graph(source)
-    edges = [(u, v, d) for u, v, d in graph.edges(data=True) if d["weight"] >= threshold]
-    visible = nx.edge_subgraph(graph, [(u, v) for u, v, _ in edges]).copy()
-    positions = nx.spring_layout(
-        visible, seed=42, weight="weight", k=1.1 / math.sqrt(max(1, len(visible)))
-    )
-    strength = dict(visible.degree(weight="weight"))
-    maximum_strength = max(strength.values(), default=1)
-    maximum_edge = max((data["weight"] for _, _, data in edges), default=1)
-    fig, axis = plt.subplots(figsize=(20, 15))
-    nx.draw_networkx_edges(
-        visible,
-        positions,
-        ax=axis,
-        alpha=0.24,
-        edge_color="#666666",
-        width=[0.4 + 2.8 * math.log1p(data["weight"]) / math.log1p(maximum_edge) for _, _, data in edges],
-    )
-    nx.draw_networkx_nodes(
-        visible,
-        positions,
-        ax=axis,
-        node_color=[node_color(visible, node) for node in visible],
-        node_size=[350 + 2600 * strength[node] / maximum_strength for node in visible],
-        alpha=0.9,
-    )
-    axis.margins(0.23)
-    axis.axis("off")
-    add_labels(fig, axis, visible, positions, 24)
-    fig.savefig(target / "figure_1_overall_network.png", dpi=240, bbox_inches="tight", facecolor="white")
-    plt.close(fig)
-
-
-def draw_figure_2(source: Path, target: Path, threshold: float) -> None:
     fig, axes = plt.subplots(2, 3, figsize=(24, 15.5))
     fig.subplots_adjust(left=0.015, right=0.985, top=0.84, bottom=0.025, wspace=0.08, hspace=0.16)
     for axis, period in zip(axes.flat, PERIOD_LABELS):
@@ -219,30 +187,16 @@ def draw_figure_2(source: Path, target: Path, threshold: float) -> None:
         add_labels(fig, axis, visible, positions, 23)
     fig.suptitle("Динамика сети совместных упоминаний", fontsize=32, y=0.982)
     fig.legend(handles=legend_items(), loc="upper center", bbox_to_anchor=(0.5, 0.935), ncol=4, frameon=False, fontsize=19)
-    fig.savefig(target / "figure_2_period_networks.png", dpi=250, facecolor="white")
+    fig.savefig(target / "figure_1_period_networks.png", dpi=250, facecolor="white")
     plt.close(fig)
 
 
 def draw_figure_3(source: Path, target: Path) -> None:
-    data = pd.read_csv(source / "16_alexander_alliance.csv")
+    data = pd.read_csv(source / "alexander_alliance_shares.csv")
     periods = data["period"].tolist()
-    joint = data["joint_contexts"].astype(int).tolist()
     first = data["pct_alexander_with_alliance"].astype(float).tolist()
     second = data["pct_alliance_with_alexander"].astype(float).tolist()
     plt.rcParams.update({"font.family": "DejaVu Sans", "axes.titlesize": 19, "axes.labelsize": 16, "xtick.labelsize": 13, "ytick.labelsize": 13})
-
-    fig, axis = plt.subplots(figsize=(11.2, 6.6))
-    bars = axis.bar(periods, joint, color="#4C78A8", edgecolor="#274C77", linewidth=0.9)
-    axis.set_title("Совместные упоминания Александра I и Священного союза", pad=16, weight="bold")
-    axis.set_xlabel("Период")
-    axis.set_ylabel("Число 100-словных окон")
-    axis.set_ylim(0, max(joint or [1]) * 1.25 + 1)
-    axis.grid(axis="y", alpha=0.25)
-    axis.bar_label(bars, labels=[str(value) for value in joint], padding=4, fontsize=14)
-    axis.tick_params(axis="x", rotation=25)
-    fig.tight_layout()
-    fig.savefig(target / "figure_3a_joint_windows.png", dpi=300, bbox_inches="tight")
-    plt.close(fig)
 
     fig, axis = plt.subplots(figsize=(11.2, 6.6))
     axis.plot(periods, first, marker="o", markersize=8, linewidth=2.8, color="#E07B39", label="Доля контекстов Александра I со Священным союзом")
@@ -254,7 +208,7 @@ def draw_figure_3(source: Path, target: Path) -> None:
     axis.tick_params(axis="x", rotation=25)
     axis.legend(loc="upper left")
     fig.tight_layout()
-    fig.savefig(target / "figure_3b_conditional_shares.png", dpi=300, bbox_inches="tight")
+    fig.savefig(target / "figure_3_conditional_shares.png", dpi=300, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -279,10 +233,9 @@ def ego_neighbourhood(graph: nx.Graph, threshold: float) -> nx.Graph:
     return result
 
 
-def draw_figure_4(source: Path, target: Path, threshold: float) -> None:
+def draw_figure_2(source: Path, target: Path, threshold: float) -> None:
     fig, axes = plt.subplots(2, 3, figsize=(24, 15.5))
     fig.subplots_adjust(left=0.015, right=0.985, top=0.84, bottom=0.025, wspace=0.08, hspace=0.16)
-    rows = []
     for index, (axis, period) in enumerate(zip(axes.flat, PERIOD_LABELS)):
         graph = ego_neighbourhood(load_graph(source, period), threshold)
         positions = nx.spring_layout(
@@ -315,18 +268,10 @@ def draw_figure_4(source: Path, target: Path, threshold: float) -> None:
         axis.margins(0.36)
         axis.axis("off")
         add_labels(fig, axis, graph, positions, 20)
-        for ego in ("alexander_i", "holy_alliance"):
-            neighbours = sorted(
-                ((graph[ego][node]["weight"], node) for node in graph.neighbors(ego)),
-                reverse=True,
-            ) if ego in graph else []
-            for weight, neighbour in neighbours:
-                rows.append({"period": period, "ego": ego, "neighbour": neighbour, "neighbour_label": ENTITIES[neighbour][0], "weight": weight})
     fig.suptitle("Эго-сети Александра I и Священного союза", fontsize=32, y=0.982)
     fig.legend(handles=legend_items(), loc="upper center", bbox_to_anchor=(0.5, 0.935), ncol=4, frameon=False, fontsize=19)
-    fig.savefig(target / "figure_4_ego_networks.png", dpi=250, facecolor="white")
+    fig.savefig(target / "figure_2_ego_networks.png", dpi=250, facecolor="white")
     plt.close(fig)
-    pd.DataFrame(rows).to_csv(target / "figure_4_neighbours.csv", index=False, encoding="utf-8-sig")
 
 
 def actor_order(data: pd.DataFrame, actor_ids: list[str]) -> list[str]:
@@ -378,14 +323,13 @@ def draw_bipartite(data: pd.DataFrame, target: Path, include_all: bool) -> None:
 
 
 def draw_figure_6(source: Path, target: Path) -> None:
-    matrix = pd.read_csv(source / "12_event_actor_matrix.csv")
+    matrix = pd.read_csv(source / "event_actor_matrix.csv")
     draw_bipartite(matrix, target / "figure_6a_full_bipartite.png", True)
     core = (
         matrix.sort_values(["event", "contexts", "actor_label"], ascending=[True, False, True])
         .groupby("event", group_keys=False)
         .head(5)
     )
-    core.to_csv(target / "figure_6b_core_edges.csv", index=False, encoding="utf-8-sig")
     draw_bipartite(core, target / "figure_6b_readable_core.png", False)
 
 
@@ -397,7 +341,6 @@ def main() -> None:
     draw_figure_1(source, target, args.edge_threshold)
     draw_figure_2(source, target, args.edge_threshold)
     draw_figure_3(source, target)
-    draw_figure_4(source, target, args.edge_threshold)
     draw_figure_6(source, target)
     print(target)
 

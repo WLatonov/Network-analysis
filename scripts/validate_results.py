@@ -23,15 +23,10 @@ def main() -> None:
         "manifest.json",
         "actor_dictionary.csv",
         "event_dictionary.csv",
-        "01_nodes.csv",
-        "02_edges.csv",
-        "03_windows.csv",
-        "04_network.graphml",
-        "08_period_network_metrics.csv",
-        "09_period_node_metrics.csv",
-        "10_period_edges.csv",
-        "12_event_actor_matrix.csv",
-        "16_alexander_alliance.csv",
+        "table_3_actor_metrics.csv",
+        "period_node_metrics.csv",
+        "event_actor_matrix.csv",
+        "alexander_alliance_shares.csv",
         *[f"network_{label}.graphml" for _, _, label in PERIODS],
     ]
     missing = [name for name in expected if not (source / name).is_file()]
@@ -51,14 +46,35 @@ def main() -> None:
     if set(events["id"]) != set(EVENTS) or len(events) != 10:
         raise RuntimeError("Event dictionary does not contain the expected 10 events")
 
-    graph = nx.read_graphml(source / "04_network.graphml")
-    for source_node, target_node, data in graph.edges(data=True):
-        weight = float(data["weight"])
-        distance = float(data["distance"])
-        if weight <= 0 or abs(distance - 1.0 / weight) > 1e-10:
-            raise RuntimeError(f"Invalid edge {source_node!r}--{target_node!r}")
+    node_results = pd.read_csv(source / "table_3_actor_metrics.csv")
+    expected_columns = {
+        "id",
+        "label",
+        "contexts",
+        "strength",
+        "strength_rank",
+        "betweenness",
+        "eigenvector",
+    }
+    if set(node_results.columns) != expected_columns:
+        raise RuntimeError(f"Unexpected node-result columns: {list(node_results.columns)}")
 
-    pair = pd.read_csv(source / "16_alexander_alliance.csv")
+    period_graphs = []
+    for _, _, label in PERIODS:
+        graph = nx.read_graphml(source / f"network_{label}.graphml")
+        period_graphs.append(graph)
+        for source_node, target_node, data in graph.edges(data=True):
+            weight = float(data["weight"])
+            distance = float(data["distance"])
+            if weight <= 0 or abs(distance - 1.0 / weight) > 1e-10:
+                raise RuntimeError(
+                    f"Invalid edge {source_node!r}--{target_node!r} in {label}"
+                )
+
+    if node_results["id"].tolist() != ["alexander_i", "holy_alliance", "metternich"]:
+        raise RuntimeError("Table 3 must contain Alexander I, the Holy Alliance and Metternich")
+
+    pair = pd.read_csv(source / "alexander_alliance_shares.csv")
     if pair["period"].tolist() != [label for _, _, label in PERIODS]:
         raise RuntimeError("Unexpected period order in the Alexander/Alliance table")
     for row in pair.itertuples(index=False):
@@ -75,8 +91,7 @@ def main() -> None:
                 "status": "ok",
                 "actors": len(actors),
                 "events": len(events),
-                "nodes": graph.number_of_nodes(),
-                "edges": graph.number_of_edges(),
+                "period_networks": len(period_graphs),
                 "periods": len(PERIODS),
             },
             ensure_ascii=False,
