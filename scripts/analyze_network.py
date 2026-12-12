@@ -159,7 +159,7 @@ def main() -> None:
                 for key, patterns in actor_patterns.items()
                 if any(pattern.search(fragment) for pattern in patterns)
             }
-            # The corpus and network are centred on Alexander I and the Holy Alliance.
+            # В акторную сеть входят окна с Александром I или Священным союзом и хотя бы ещё одним актором.
             if not ({"alexander_i", "holy_alliance"} & present) or len(present) < 2:
                 continue
 

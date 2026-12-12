@@ -322,15 +322,15 @@ def draw_bipartite(data: pd.DataFrame, target: Path, include_all: bool) -> None:
     plt.close(fig)
 
 
-def draw_figure_6(source: Path, target: Path) -> None:
+def draw_figure_4(source: Path, target: Path) -> None:
     matrix = pd.read_csv(source / "event_actor_matrix.csv")
-    draw_bipartite(matrix, target / "figure_6a_full_bipartite.png", True)
+    draw_bipartite(matrix, target / "figure_4a_full_bipartite.png", True)
     core = (
         matrix.sort_values(["event", "contexts", "actor_label"], ascending=[True, False, True])
         .groupby("event", group_keys=False)
         .head(5)
     )
-    draw_bipartite(core, target / "figure_6b_readable_core.png", False)
+    draw_bipartite(core, target / "figure_4b_readable_core.png", False)
 
 
 def main() -> None:
@@ -341,7 +341,7 @@ def main() -> None:
     draw_figure_1(source, target, args.edge_threshold)
     draw_figure_2(source, target, args.edge_threshold)
     draw_figure_3(source, target)
-    draw_figure_6(source, target)
+    draw_figure_4(source, target)
     print(target)
 
 

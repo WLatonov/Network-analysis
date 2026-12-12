@@ -27,8 +27,8 @@ EXPECTED_FIGURES = {
     "figure_1_period_networks.png",
     "figure_2_ego_networks.png",
     "figure_3_conditional_shares.png",
-    "figure_6a_full_bipartite.png",
-    "figure_6b_readable_core.png",
+    "figure_4a_full_bipartite.png",
+    "figure_4b_readable_core.png",
 }
 
 
